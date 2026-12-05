@@ -1,1 +1,306 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PureTask - Match & Type</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;min-height:100vh;
+ font-family:Arial,sans-serif;color:white;
+ background:linear-gradient(135deg,#071b58,#075bd8,#16b8e9);
+ padding:20px;
+}
+.container{max-width:480px;margin:30px auto}
+.card{
+ background:#ffffff16;border:1px solid #ffffff35;
+ border-radius:20px;padding:24px;
+ box-shadow:0 12px 35px #00143d55;
+ backdrop-filter:blur(12px);
+}
+h1{text-align:center;font-size:34px;margin-bottom:5px}
+.subtitle{text-align:center;color:#d6eaff}
+input{
+ width:100%;padding:15px;margin:9px 0;
+ border:1px solid #ffffff50;border-radius:11px;
+ background:#ffffff18;color:white;font-size:16px;
+}
+input::placeholder{color:#d5e8ff}
+button{
+ border:0;border-radius:11px;padding:14px;
+ font-size:15px;font-weight:bold;cursor:pointer;
+}
+.primary{background:#36dcf4;color:#062b65;width:100%;margin-top:10px}
+.secondary{background:#ffffff20;color:white}
+.row{display:flex;gap:10px}
+.row button{flex:1}
+.hidden{display:none}
+.balance{
+ background:#ffffff18;padding:18px;border-radius:14px;
+ text-align:center;margin:20px 0;
+}
+.points{font-size:34px;font-weight:bold;color:#65efff}
+.question{
+ text-align:center;font-size:30px;font-weight:bold;
+ letter-spacing:3px;overflow-wrap:anywhere;
+ padding:25px 8px;background:#001d5945;
+ border-radius:14px;margin:20px 0;
+}
+.message{text-align:center;min-height:24px;margin-top:12px}
+.small{text-align:center;color:#d5e8ff;font-size:13px}
+</style>
+</head>
+<body>
+<div class="container">
+ <div class="card">
+  <h1>💎 PureTask</h1>
+  <p class="subtitle">MATCH & TYPE · NON VOICE</p>
+
+  <section id="auth">
+   <div class="row">
+    <button class="secondary" onclick="setMode('signup')">Register</button>
+    <button class="secondary" onclick="setMode('login')">Login</button>
+   </div>
+   <h2 id="authTitle">Create Account</h2>
+   <form id="authForm">
+    <input id="username" placeholder="Username" maxlength="30">
+    <input id="email" type="email" placeholder="Email" required>
+    <input id="password" type="password" placeholder="Password (at least 6 characters)" minlength="6" required>
+    <button class="primary" id="authButton">REGISTER</button>
+   </form>
+   <p class="message" id="authMessage"></p>
+  </section>
+
+  <section id="game" class="hidden">
+   <div class="row" style="justify-content:space-between;align-items:center">
+    <span id="welcome">Welcome!</span>
+    <button class="secondary" onclick="logout()">Logout</button>
+   </div>
+   <div class="balance">
+    <div>Your PureTask Balance</div>
+    <div class="points" id="points">0</div>
+    <div>POINTS</div>
+   </div>
+   <h3 style="text-align:center">MATCH & TYPE</h3>
+   <p class="small">Type the exact letters and numbers shown below.</p>
+   <div class="question" id="question">Loading...</div>
+   <input id="answer" placeholder="Type your answer here" autocomplete="off" autocapitalize="characters">
+   <button class="primary" id="submitButton" onclick="submitAnswer()">SUBMIT ANSWER</button>
+   <button class="secondary" style="width:100%;margin-top:10px" onclick="loadQuestion()">NEXT QUESTION</button>
+   <p class="message" id="gameMessage"></p>
+  </section>
+  <p class="small">PureTask © 2026 · Points-only rewards</p>
+ </div>
+</div>
+
+<script>
+const SUPABASE_URL = "PASTE_YOUR_PROJECT_URL_HERE";
+const SUPABASE_KEY = "PASTE_YOUR_PUBLISHABLE_KEY_HERE";
+
+const client = window.supabase.createClient(
+ SUPABASE_URL,
+ SUPABASE_KEY
+);
+
+let mode = "signup";
+let currentQuestion = null;
+
+const $ = id => document.getElementById(id);
+
+function setMode(value){
+ mode = value;
+ $("authTitle").textContent =
+  mode === "signup" ? "Create Account" : "Welcome Back";
+ $("authButton").textContent =
+  mode === "signup" ? "REGISTER" : "LOGIN";
+ $("username").classList.toggle("hidden",mode === "login");
+ $("authMessage").textContent = "";
+}
+
+$("authForm").addEventListener("submit",async e=>{
+ e.preventDefault();
+ $("authButton").disabled = true;
+ $("authMessage").textContent = "Please wait...";
+
+ const email = $("email").value.trim();
+ const password = $("password").value;
+ let result;
+
+ if(mode === "signup"){
+  const username = $("username").value.trim();
+  if(!username){
+   $("authMessage").textContent = "Enter a username.";
+   $("authButton").disabled = false;
+   return;
+  }
+  result = await client.auth.signUp({
+   email,password,
+   options:{data:{username}}
+  });
+ }else{
+  result = await client.auth.signInWithPassword({
+   email,password
+  });
+ }
+
+ $("authButton").disabled = false;
+
+ if(result.error){
+  $("authMessage").textContent = result.error.message;
+  return;
+ }
+
+ if(mode === "signup" && !result.data.session){
+  $("authMessage").textContent =
+   "Registration successful! Check your email to confirm your account, then log in.";
+  return;
+ }
+
+ $("authMessage").textContent = "Success!";
+ await showGame();
+});
+
+async function showGame(){
+ const {data:{session}} = await client.auth.getSession();
+ if(!session){
+  $("auth").classList.remove("hidden");
+  $("game").classList.add("hidden");
+  return;
+ }
+
+ $("auth").classList.add("hidden");
+ $("game").classList.remove("hidden");
+ $("welcome").textContent =
+  "Welcome, " + (session.user.user_metadata.username || "User");
+
+ await loadProfile();
+ await loadQuestion();
+}
+
+async function loadProfile(){
+ const {data,error} = await client
+  .from("profiles")
+  .select("points")
+  .eq("user_id",(await client.auth.getUser()).data.user.id)
+  .single();
+
+ if(error){
+  $("gameMessage").textContent = error.message;
+  return;
+ }
+ $("points").textContent = data.points;
+}
+
+async function loadQuestion(){
+ $("gameMessage").textContent = "Loading question...";
+ $("answer").value = "";
+ $("submitButton").disabled = true;
+
+ const userResult = await client.auth.getUser();
+ if(userResult.error || !userResult.data.user) return;
+
+ const {data:questions,error:qError} = await client
+  .from("questions")
+  .select("id,prompt")
+  .eq("is_active",true);
+
+ if(qError){
+  $("gameMessage").textContent = qError.message;
+  return;
+ }
+
+ const {data:attempts,error:aError} = await client
+  .from("attempts")
+  .select("question_id");
+
+ if(aError){
+  $("gameMessage").textContent = aError.message;
+  return;
+ }
+
+ const used = new Set(attempts.map(a=>a.question_id));
+ const available = questions.filter(q=>!used.has(q.id));
+
+ if(!available.length){
+  currentQuestion = null;
+  $("question").textContent = "ALL COMPLETED!";
+  $("gameMessage").textContent =
+   "You have answered all available questions.";
+  return;
+ }
+
+ currentQuestion =
+  available[Math.floor(Math.random()*available.length)];
+
+ $("question").textContent = currentQuestion.prompt;
+ $("gameMessage").textContent = "Ready? Start typing!";
+ $("submitButton").disabled = false;
+ $("answer").focus();
+}
+
+async function submitAnswer(){
+ if(!currentQuestion) return;
+
+ const answer = $("answer").value.trim();
+ if(!answer){
+  $("gameMessage").textContent = "Please type the code first.";
+  return;
+ }
+
+ $("submitButton").disabled = true;
+ $("gameMessage").textContent = "Checking answer...";
+
+ const {data,error} = await client.rpc("submit_answer",{
+  p_question_id:currentQuestion.id,
+  p_answer:answer
+ });
+
+ if(error){
+  $("gameMessage").textContent = error.message;
+  $("submitButton").disabled = false;
+  return;
+ }
+
+ const result = data[0];
+
+ if(result.correct){
+  $("gameMessage").textContent =
+   "🎉 CORRECT! +"+result.awarded_points+
+   " point added! Balance: "+result.total_points;
+ }else{
+  $("gameMessage").textContent =
+   "Incorrect answer. No points awarded.";
+ }
+
+ $("points").textContent = result.total_points;
+ currentQuestion = null;
+ $("question").textContent = "Answer recorded!";
+}
+
+async function logout(){
+ await client.auth.signOut();
+ currentQuestion = null;
+ $("gameMessage").textContent = "";
+ $("authMessage").textContent = "";
+ $("password").value = "";
+ await showGame();
+}
+
+client.auth.onAuthStateChange((event,session)=>{
+ if(event === "SIGNED_OUT"){
+  $("game").classList.add("hidden");
+  $("auth").classList.remove("hidden");
+ }
+});
+
+setMode("signup");
+showGame();
+</script>
+</body>
+</html>
+
+const SUPABASE_URL = "https://ymopemexswbvkvpeqres.supabase.co/rest/v1/";
+const SUPABASE_KEY = "sb_publishable_-T0SHaGNXyHXIk328wT7mA_M5OI6E5D";
