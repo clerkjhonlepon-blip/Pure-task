@@ -1,0 +1,212 @@
+
+-- ==========================================
+-- NEXORA DIGITAL PLATFORM
+-- COMPLETE DATABASE SETUP
+-- ==========================================
+
+-- 1. UPDATE EXISTING PROFILES TABLE
+
+ALTER TABLE public.profiles
+ADD COLUMN IF NOT EXISTS display_name TEXT,
+ADD COLUMN IF NOT EXISTS avatar_url TEXT,
+ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+
+ALTER TABLE public.profiles
+ALTER COLUMN points SET DEFAULT 0;
+
+ALTER TABLE public.profiles
+ALTER COLUMN role SET DEFAULT 'user';
+
+
+-- 2. GAME QUESTIONS
+
+CREATE TABLE IF NOT EXISTS public.game_questions (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- 3. GAME SCORES
+
+CREATE TABLE IF NOT EXISTS public.game_scores (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    question_id BIGINT REFERENCES public.game_questions(id),
+    is_correct BOOLEAN DEFAULT FALSE,
+    points_earned INTEGER DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- 4. VIRTUAL POINTS WALLET
+
+CREATE TABLE IF NOT EXISTS public.wallets (
+    user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    balance_points INTEGER NOT NULL DEFAULT 0
+        CHECK (balance_points >= 0),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- 5. TRANSACTION HISTORY
+
+CREATE TABLE IF NOT EXISTS public.wallet_transactions (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    transaction_type TEXT NOT NULL,
+    amount_points INTEGER NOT NULL,
+    description TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- 6. DEMO CASH-IN / CASH-OUT REQUESTS
+
+CREATE TABLE IF NOT EXISTS public.wallet_requests (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    request_type TEXT NOT NULL
+        CHECK (request_type IN ('cash_in', 'cash_out')),
+    amount_points INTEGER NOT NULL CHECK (amount_points > 0),
+    status TEXT DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected')),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+
+-- 7. ENABLE ROW LEVEL SECURITY
+
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.game_questions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.game_scores ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.wallets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.wallet_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.wallet_requests ENABLE ROW LEVEL SECURITY;
+
+
+-- 8. PROFILE POLICIES
+
+DROP POLICY IF EXISTS "Nexora profile select"
+ON public.profiles;
+
+CREATE POLICY "Nexora profile select"
+ON public.profiles
+FOR SELECT TO authenticated
+USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Nexora profile update"
+ON public.profiles;
+
+CREATE POLICY "Nexora profile update"
+ON public.profiles
+FOR UPDATE TO authenticated
+USING (auth.uid() = user_id)
+WITH CHECK (auth.uid() = user_id);
+
+
+-- 9. GAME SCORE POLICIES
+
+DROP POLICY IF EXISTS "Nexora own scores"
+ON public.game_scores;
+
+CREATE POLICY "Nexora own scores"
+ON public.game_scores
+FOR SELECT TO authenticated
+USING (auth.uid() = user_id);
+
+
+-- 10. WALLET POLICIES
+
+DROP POLICY IF EXISTS "Nexora own wallet"
+ON public.wallets;
+
+CREATE POLICY "Nexora own wallet"
+ON public.wallets
+FOR SELECT TO authenticated
+USING (auth.uid() = user_id);
+
+
+-- 11. TRANSACTION POLICIES
+
+DROP POLICY IF EXISTS "Nexora own transactions"
+ON public.wallet_transactions;
+
+CREATE POLICY "Nexora own transactions"
+ON public.wallet_transactions
+FOR SELECT TO authenticated
+USING (auth.uid() = user_id);
+
+
+-- 12. WALLET REQUEST POLICIES
+
+DROP POLICY IF EXISTS "Nexora view requests"
+ON public.wallet_requests;
+
+CREATE POLICY "Nexora view requests"
+ON public.wallet_requests
+FOR SELECT TO authenticated
+USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Nexora create requests"
+ON public.wallet_requests;
+
+CREATE POLICY "Nexora create requests"
+ON public.wallet_requests
+FOR INSERT TO authenticated
+WITH CHECK (auth.uid() = user_id);
+
+
+-- 13. CREATE A NEW WALLET FOR EACH USER
+-- Wallets are initialized when the user registers.
+
+CREATE OR REPLACE FUNCTION public.nexora_create_wallet()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    INSERT INTO public.wallets (user_id, balance_points)
+    VALUES (NEW.id, 0)
+    ON CONFLICT (user_id) DO NOTHING;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS nexora_wallet_on_signup
+ON auth.users;
+
+CREATE TRIGGER nexora_wallet_on_signup
+AFTER INSERT ON auth.users
+FOR EACH ROW
+EXECUTE FUNCTION public.nexora_create_wallet();
+
+
+-- 14. SAMPLE GAME QUESTIONS
+
+INSERT INTO public.game_questions (question, answer)
+SELECT v.question, v.answer
+FROM (VALUES
+    ('Type this code: A7K9P2', 'A7K9P2'),
+    ('Type this code: B4M8Q1', 'B4M8Q1'),
+    ('Type this code: C2N6R5', 'C2N6R5'),
+    ('Type this code: D9P3X7', 'D9P3X7'),
+    ('Type this code: E5T1W8', 'E5T1W8'),
+    ('Type this code: F6K2Z4', 'F6K2Z4'),
+    ('Type this code: G3L7A9', 'G3L7A9'),
+    ('Type this code: H8M4B2', 'H8M4B2')
+) AS v(question, answer)
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.game_questions q
+    WHERE q.answer = v.answer
+);
+
+
+-- ==========================================
+-- END OF NEXORA DATABASE SETUP
+-- ==========================================
